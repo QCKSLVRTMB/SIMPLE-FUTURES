@@ -1,4 +1,4 @@
-# app.py — Калькулятор фьючерсов MOEX · монитор уровней и зон A/B · с учётом комиссий · Захват ликвидности · PnL в сделке
+# app.py — Калькулятор фьючерсов MOEX · монитор уровней и зон A/B · с учётом комиссий · Захват ликвидности · PnL в сделке · Мин. депозит
 from __future__ import annotations
 
 import math
@@ -49,7 +49,7 @@ TRADE_STATE_KEYS = [
     "entry_p_2", "entry_q_2",
     "point_a_input", "point_b_input",
     "zl_input", "use_zl_mode",
-    "in_trade_mode",  # <-- ДОБАВЛЕНО
+    "in_trade_mode",
 ]
 
 DIR_EMOJI = {"LONG": "🟩", "SHORT": "🟥"}
@@ -278,9 +278,8 @@ def load_sheet_data() -> tuple[float, dict, dict, str]:
                            or n in {"стоп-лосс", "stop-loss", "стоп лосс"}), None)
     c_tp = find(lambda n: ("tp" in n or "тейк" in n or "take" in n
                            or n in {"тейк-профит", "take-profit", "тейк профит"}), None)
-    # <-- ДОБАВЛЕНО: Поиск столбца Комментария (J)
     c_comment = find(lambda n: "коммент" in n or "comment" in n or n in {"комм", "прим", "примечание"}, None)
-    
+
     meta["level_col"] = c_l is not None
     meta["move_col"] = c_m is not None
     meta["entry_col"] = c_entry is not None
@@ -307,7 +306,7 @@ def load_sheet_data() -> tuple[float, dict, dict, str]:
         sl = parse_number(cell(row, c_sl))
         tp = parse_number(cell(row, c_tp))
         comment = str(cell(row, c_comment) or "").strip() if c_comment is not None else ""
-        
+
         d = None
         if a is not None and b is not None and a != b:
             d = "LONG" if a < b else "SHORT"
@@ -1024,7 +1023,7 @@ with st.sidebar:
     point_b = st.number_input("Точка B", value=None, step=step_ui, format=fmt_in, placeholder="Точка B", key="point_b_input")
 
     st.divider()
-    use_zl_mode = st.checkbox("Захват ликвидности (ЗЛ)", key="use_zl_mode", help="Цена ныряет за точку А и возвращается. Усреднение с увеличением объёма.")
+    use_zl_mode = st.checkbox("🎯 Режим: Захват ликвидности (ЗЛ)", key="use_zl_mode", help="Цена ныряет за точку А и возвращается. Усреднение с увеличением объёма.")
     zl_price = None
     if use_zl_mode:
         zl_price = st.number_input("Уровень ЗЛ (Захвата ликвидности)", value=None, step=step_ui, format=fmt_in, placeholder="Цена захвата ликвидности", key="zl_input")
@@ -1043,7 +1042,6 @@ with st.sidebar:
             sl_t = fmt_px(s["sl"], dec) if s.get("sl") is not None else "—"
             tp_t = fmt_px(s["tp"], dec) if s.get("tp") is not None else "—"
             trd = f' · <span class="trd">Твх {entry_t} / SL {sl_t} / TP {tp_t}</span>'
-            # <-- ДОБАВЛЕНО: Отображение комментария
             cmt = f' · 💬 <i>{s["comment"]}</i>' if s.get("comment") else ""
             ref.append(f'<div class="ref-row"><b class="{cls}">{s["dir"] or "—"}</b> A {a_t} · B {b_t}{lv}{trd}{mv}{cmt}</div>')
         st.markdown(f'<div class="ref">{"".join(ref)}</div>', unsafe_allow_html=True)
@@ -1156,7 +1154,6 @@ if trade_setups:
 
     dir_chip = f'<span class="setup-val"><b>{DIR_EMOJI.get(cur_ts["dir"], "")}</b>{cur_ts["dir"]}</span>'
     move_chip = move_tag_html(cur_ts.get("move"))
-    # <-- ДОБАВЛЕНО: Чип комментария, если он есть
     cmt_chip = f'<span class="setup-val" style="border-style:dashed;"><b>💬</b>{cur_ts["comment"]}</span>' if cur_ts.get("comment") else ""
 
     chips_html = f'<div class="setup-values">{dir_chip}{_val_chip("A", cur_ts.get("a"), dec)}{_val_chip("B", cur_ts.get("b"), dec)}{_val_chip("Твх", cur_ts.get("entry"), dec)}{_val_chip("SL", cur_ts.get("sl"), dec)}{_val_chip("TP", cur_ts.get("tp"), dec)}{move_chip}{cmt_chip}</div>'
@@ -1229,25 +1226,21 @@ else:
     qty_sum = 0
 effective_qty = qty_sum
 
-# <-- ДОБАВЛЕНО: Расчет минимального TP с учетом комиссии
 if avg_entry is not None and sl is not None and avg_entry != sl:
     risk_pts = abs(avg_entry - sl)
-    # Используем рекомендованный объем или 1 для оценки комиссии на контракт
     est_qty = max(1, effective_qty if effective_qty > 0 else 1)
     est_turnover_entry = avg_entry * inst.point_value * est_qty
     comm_entry = calc_commission(est_turnover_entry, comm_pct, comm_min)
-    
-    # Итеративная оценка: предполагаем, что комиссия за выход примерно равна комиссии за вход (консервативно)
     avg_comm_per_ct = (comm_entry * 2) / est_qty
-    
+
     gross_risk_ct = (risk_pts / inst.min_step) * inst.step_price
     net_risk_ct = gross_risk_ct + avg_comm_per_ct
     target_net_profit_ct = net_risk_ct * required_rr
     required_gross_profit_ct = target_net_profit_ct + avg_comm_per_ct
-    
+
     required_steps = required_gross_profit_ct / inst.step_price
     min_tp = inst.round_price(avg_entry + sign * required_steps * inst.min_step)
-    
+
     st.markdown(
         f'<div class="chips"><span class="chip info">мин. TP для RR {fmt_n(required_rr, 2)} (с ком.) → {fmt_px(min_tp, dec)}</span>'
         f'<span class="chip">риск {fmt_px(risk_pts, dec)} пт</span></div>',
@@ -1316,7 +1309,6 @@ total_commission = commission_one_way * 2.0
 # ─────────────────────────────────────────────────────────────
 # РЕЗУЛЬТАТ И PnL В СДЕЛКЕ
 # ─────────────────────────────────────────────────────────────
-# <-- ДОБАВЛЕНО: Чекбокс "В сделке"
 in_trade = st.checkbox("🟢 В сделке (расчет текущей PnL)", key="in_trade_mode")
 
 if zone_blocked:
@@ -1330,11 +1322,10 @@ elif not have_qty:
     st.markdown(f'<div class="strip tint"><div class="cell"><span class="k">Расчётный RR</span><span class="v">{fmt_n(rr, 2)}</span></div><div class="cell"><span class="k">Средний вход</span><span class="v">{fmt_px(avg_entry, dec)}</span></div></div>', unsafe_allow_html=True)
     st.caption("Укажите количество контрактов — появится сайзинг и проверка MM.")
 else:
-    # <-- ДОБАВЛЕНО: Логика PnL в сделке
     if in_trade:
         current_price = inst.price
         is_sl_hit = (direction == "LONG" and current_price <= sl) or (direction == "SHORT" and current_price >= sl)
-        
+
         if is_sl_hit:
             pnl_per_ct = (sl - avg_entry) * inst.point_value if direction == "LONG" else (avg_entry - sl) * inst.point_value
             gross_pnl = pnl_per_ct * effective_qty
@@ -1343,7 +1334,6 @@ else:
         else:
             pnl_per_ct = (current_price - avg_entry) * inst.point_value if direction == "LONG" else (avg_entry - current_price) * inst.point_value
             gross_pnl = pnl_per_ct * effective_qty
-            # Оценка комиссии за выход по текущей цене
             est_exit_turnover = current_price * inst.point_value * effective_qty
             est_exit_comm = calc_commission(est_exit_turnover, comm_pct, comm_min)
             total_est_comm = commission_one_way + est_exit_comm
@@ -1353,7 +1343,7 @@ else:
         pnl_bg = "#E1F5EE" if net_pnl >= 0 else "#FDE7E7"
         pnl_border = "#A9DFCB" if net_pnl >= 0 else "#EFB3B3"
         pnl_sign = "+" if net_pnl >= 0 else ""
-        
+
         st.markdown(
             f"""
             <div style="background: {pnl_bg}; border: 1px solid {pnl_border}; border-radius: 8px; padding: 10px; margin: 10px 0;">
@@ -1422,7 +1412,7 @@ else:
             chips_parts.append(f'<span style="background: #fff; padding: 4px 8px; border-radius: 4px; border: 1px solid #EBC98A; white-space: nowrap;"><b>{label}:</b> {qty} конт.</span>')
         chips_parts.append(f'<span style="background: #E3E9FE; padding: 4px 8px; border-radius: 4px; border: 1px solid #B9C6F7; color: #1E3A8A; white-space: nowrap;"><b>Итого в серии:</b> {rec_total} из {qty_rec} допустимых</span>')
 
-        mode_label = "ЗАХВАТ ЛИКВИДНОСТИ" if use_zl_mode else "УСРЕДНЕНИЕ"
+        mode_label = "🎯 ЗАХВАТ ЛИКВИДНОСТИ" if use_zl_mode else "📊 УСРЕДНЕНИЕ"
         ratio_str = " / ".join(str(r) for r in ratio)
 
         st.markdown(
@@ -1458,6 +1448,18 @@ else:
 """,
         unsafe_allow_html=True,
     )
+
+    # ── ПРОВЕРКА МИНИМАЛЬНОГО ДЕПОЗИТА ──
+    min_deposit_by_margin = inst.margin(direction) * qty_rec / (margin_util / 100) if margin_util > 0 else 0
+    min_deposit_by_risk = net_risk / (risk_pct / 100) if risk_pct > 0 else 0
+    min_deposit_required = max(min_deposit_by_margin, min_deposit_by_risk)
+    deposit_shortfall = min_deposit_required - deposit
+
+    if deposit_shortfall > 0:
+        st.error(
+            f"⚠️ **Недостаточно депозита!** Требуется минимум **{fmt_n(min_deposit_required, 0)} ₽**, "
+            f"у вас **{fmt_n(deposit, 0)} ₽**. Не хватает **{fmt_n(deposit_shortfall, 0)} ₽**."
+        )
 
     if warnings:
         st.error("Некорректные цены сделки — исправьте уровни выше.")
@@ -1500,14 +1502,26 @@ else:
 
         tariff_display = resolved_tariff if tariff_found else (f"{tariff_name_raw} (дефолт {fmt_n(DEFAULT_COMMISSION_PCT, 3)}%)" if tariff_name_raw else f"дефолт {fmt_n(DEFAULT_COMMISSION_PCT, 3)}%")
         zl_block = f"**Захват ликвидности:** уровень ЗЛ = `{fmt_px(zl_price, dec)}`\n" if use_zl_mode and zl_price is not None else ""
-        
-        # <-- ДОБАВЛЕНО: Отображение комментария в деталях
+
         cmt_block = ""
         for s in setups:
             if s.get("entry") == avg_entry or (not avg_entry and s.get("dir") == direction):
                 if s.get("comment"):
                     cmt_block = f"**Комментарий к сетапу:** _{s['comment']}_\n"
                 break
+
+        # ── РАСЧЁТ МИНИМАЛЬНОГО ДЕПОЗИТА ──
+        min_dep_margin = inst.margin(direction) * qty_rec / (margin_util / 100) if margin_util > 0 else 0
+        min_dep_risk = net_risk / (risk_pct / 100) if risk_pct > 0 else 0
+        min_dep_required = max(min_dep_margin, min_dep_risk)
+
+        # ── ПРОЦЕНТЫ ОТ ДЕПОЗИТА И ГО ──
+        total_go = margin * effective_qty if margin and effective_qty else 1
+
+        def pct_dep(v):
+            return fmt_n(v / deposit * 100 if deposit else 0, 2)
+        def pct_go(v):
+            return fmt_n(v / total_go * 100 if total_go else 0, 2)
 
         st.markdown(
             f"""
@@ -1520,19 +1534,24 @@ else:
 **Qty по риску:** `{fmt_n(qty_by_risk, 0)}` · **Qty по ГО ({margin_type}):** `{fmt_n(qty_by_margin, 0)}` · **База:** `{fmt_n(qty_base, 0)}`
 **Рекомендуемый объём:** `{fmt_n(qty_base, 0)} × {fmt_n(zone_reduction, 2)}` = **{fmt_n(qty_rec, 0)} конт.**
 
+**Минимальный депозит для сделки:**
+- По ГО ({margin_type}): `{fmt_n(min_dep_margin, 0)} ₽` (ГО × {fmt_n(qty_rec, 0)} / {fmt_n(margin_util, 0)}% загрузки)
+- По риску ({fmt_n(risk_pct, 2)}%): `{fmt_n(min_dep_risk, 0)} ₽` (чистый риск / {fmt_n(risk_pct, 2)}%)
+- **Требуется минимум: `{fmt_n(min_dep_required, 0)} ₽`**{' ⚠️ НЕ ХВАТАЕТ ' + fmt_n(deposit_shortfall, 0) + ' ₽' if deposit_shortfall > 0 else ' ✅ Хватает'}
+
 **Комиссия (тариф: {tariff_display})**
 - Оборот одной стороны: `{fmt_n(turnover_one_way, 0)} ₽` = `{fmt_px(avg_entry, dec)}` × `{fmt_n(inst.point_value, 2)}` × `{fmt_n(effective_qty, 0)}`
 - Комиссия за сторону: `max({fmt_n(turnover_one_way, 0)} × {fmt_n(comm_pct, 3)}%, {fmt_n(comm_min, 2)})` = **{fmt_n(commission_one_way, 2)} ₽**
 - **Комиссия за круг (вход + выход):** **{fmt_n(total_commission, 2)} ₽**
 
 **Итог на {fmt_n(effective_qty, 0)} конт.**
-- Грязная прибыль при TP: <span {reward_style}>+{fmt_n(gross_reward, 2)} ₽</span>
-- Грязный убыток при SL: <span {risk_style}>−{fmt_n(gross_risk, 2)} ₽</span>
-- **Чистая прибыль при TP: <span {reward_style}>+{fmt_n(net_reward, 2)} ₽</span>**
-- **Чистый убыток при SL: <span {risk_style}>−{fmt_n(net_risk, 2)} ₽</span>**
+- Грязная прибыль при TP: <span {reward_style}>+{fmt_n(gross_reward, 2)} ₽</span> ({pct_dep(gross_reward)}% деп. / {pct_go(gross_reward)}% ГО)
+- Грязный убыток при SL: <span {risk_style}>−{fmt_n(gross_risk, 2)} ₽</span> ({pct_dep(gross_risk)}% деп. / {pct_go(gross_risk)}% ГО)
+- **Чистая прибыль при TP: <span {reward_style}>+{fmt_n(net_reward, 2)} ₽</span> ({pct_dep(net_reward)}% деп. / {pct_go(net_reward)}% ГО)**
+- **Чистый убыток при SL: <span {risk_style}>−{fmt_n(net_risk, 2)} ₽</span> ({pct_dep(net_risk)}% деп. / {pct_go(net_risk)}% ГО)**
 - Чистый RR: **{fmt_n(net_rr, 2)}**
 - Фактический риск (чистый): <span {risk_style}>{fmt_n(actual_risk_pct, 2)}%</span> от депозита (лимит {fmt_n(risk_pct, 2)}%){' — **ПРЕВЫШЕНИЕ ЛИМИТА**' if risk_exceeded else ''}
-- Загрузка ГО: `{fmt_n(margin * effective_qty, 0)} ₽` ({fmt_n((margin * effective_qty / deposit * 100) if deposit else 0, 2)}% депозита)
+- Загрузка ГО: `{fmt_n(total_go, 0)} ₽` ({pct_go(total_go * (margin_util / 100) * (deposit / total_go) if total_go and deposit else 0, 2)}% депозита)
 
 {cmt_block}
 {zl_block}
