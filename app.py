@@ -909,7 +909,7 @@ only_sheet = fcol.checkbox("Только тикеры из таблицы", valu
 filter_active = only_sheet and bool(sheet_tickers)
 options = sheet_tickers if filter_active else all_tickers
 
-# ── НОВЫЙ ФИЛЬТР: ТОЛЬКО ДОСТУПНЫЕ ПО ДЕПОЗИТУ ──
+# ── ФИЛЬТР: ТОЛЬКО ДОСТУПНЫЕ ПО ДЕПОЗИТУ ──
 only_affordable = ccol.checkbox(
     "Только доступные по депозиту",
     value=bool(st.session_state.get("only_affordable_tickers", False)),
@@ -917,13 +917,18 @@ only_affordable = ccol.checkbox(
     help="Убрать тикеры, на торговлю которыми не хватает депозита (по ГО на 1 контракт)",
 )
 
+# Берём значения из session_state, так как сайдбар отрисовывается позже в коде
+current_deposit = st.session_state.get("deposit_input", sheet_deposit)
+current_margin_util = st.session_state.get("margin_util_input", 100)
+
 if only_affordable:
     affordable_tickers = []
     for t in options:
         inst_t = instruments[t]
         max_margin = max(inst_t.go_long, inst_t.go_short)
-        min_dep = max_margin / (margin_util / 100) if margin_util > 0 else max_margin
-        if deposit >= min_dep:
+        min_dep = max_margin / (current_margin_util / 100) if current_margin_util > 0 else max_margin
+        
+        if current_deposit >= min_dep:
             affordable_tickers.append(t)
     options = affordable_tickers
 
@@ -931,7 +936,8 @@ chips = [f'<span class="chip mini info">в списке {len(options)}</span>']
 if sheet_tickers: chips.append(f'<span class="chip mini">таблица {len(sheet_tickers)}</span>')
 if hot_count: chips.append(f'<span class="chip mini warn">{BELL} {hot_count}</span>')
 if only_affordable:
-    filtered_count = len(sheet_tickers if filter_active else all_tickers) - len(options)
+    initial_count = len(sheet_tickers) if filter_active else len(all_tickers)
+    filtered_count = initial_count - len(options)
     if filtered_count > 0:
         chips.append(f'<span class="chip mini bad">−{filtered_count} нет депозита</span>')
 ccol.markdown(f'<div class="filter-chips">{"".join(chips)}</div>', unsafe_allow_html=True)
