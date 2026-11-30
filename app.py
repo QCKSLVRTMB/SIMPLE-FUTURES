@@ -909,9 +909,31 @@ only_sheet = fcol.checkbox("Только тикеры из таблицы", valu
 filter_active = only_sheet and bool(sheet_tickers)
 options = sheet_tickers if filter_active else all_tickers
 
+# ── НОВЫЙ ФИЛЬТР: ТОЛЬКО ДОСТУПНЫЕ ПО ДЕПОЗИТУ ──
+only_affordable = ccol.checkbox(
+    "Только доступные по депозиту",
+    value=bool(st.session_state.get("only_affordable_tickers", False)),
+    key="only_affordable_tickers",
+    help="Убрать тикеры, на торговлю которыми не хватает депозита (по ГО на 1 контракт)",
+)
+
+if only_affordable:
+    affordable_tickers = []
+    for t in options:
+        inst_t = instruments[t]
+        max_margin = max(inst_t.go_long, inst_t.go_short)
+        min_dep = max_margin / (margin_util / 100) if margin_util > 0 else max_margin
+        if deposit >= min_dep:
+            affordable_tickers.append(t)
+    options = affordable_tickers
+
 chips = [f'<span class="chip mini info">в списке {len(options)}</span>']
 if sheet_tickers: chips.append(f'<span class="chip mini">таблица {len(sheet_tickers)}</span>')
 if hot_count: chips.append(f'<span class="chip mini warn">{BELL} {hot_count}</span>')
+if only_affordable:
+    filtered_count = len(sheet_tickers if filter_active else all_tickers) - len(options)
+    if filtered_count > 0:
+        chips.append(f'<span class="chip mini bad">−{filtered_count} нет депозита</span>')
 ccol.markdown(f'<div class="filter-chips">{"".join(chips)}</div>', unsafe_allow_html=True)
 
 if only_sheet and not sheet_tickers:
