@@ -1615,7 +1615,7 @@ else:
 - **Чистый убыток при SL: <span {risk_style}>−{fmt_n(net_risk, 2)} ₽</span> ({pct_dep(net_risk)}% деп. / {pct_go(net_risk)}% ГО)**
 - Чистый RR: **{fmt_n(net_rr, 2)}**
 - Фактический риск (чистый): <span {risk_style}>{fmt_n(actual_risk_pct, 2)}%</span> от депозита (лимит {fmt_n(risk_pct, 2)}%){' — **ПРЕВЫШЕНИЕ ЛИМИТА**' if risk_exceeded else ''}
-- Загрузка ГО: `{fmt_n(total_go, 0)} ₽` ({pct_go(total_go * (margin_util / 100) * (deposit / total_go) if total_go and deposit else 0, 2)}% депозита)
+- Загрузка ГО: `{fmt_n(total_go, 0)} ₽` ({pct_go(- Загрузка ГО: `{fmt_n(total_go, 0)} ₽` ({fmt_n(total_go / deposit * 100 if deposit else 0, 2)}% депозита)total_go * (margin_util / 100) * (deposit / total_go) if total_go and deposit else 0, 2)}% депозита)
 
 {cmt_block}
 {zl_block}
