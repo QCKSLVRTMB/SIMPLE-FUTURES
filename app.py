@@ -1,4 +1,4 @@
-# app.py — Калькулятор фьючерсов MOEX · монитор уровней и зон A/B · с учётом комиссий · Захват ликвидности · PnL в сделке · Мин. депозит
+# app.py — Калькулятор фьючерсов MOEX · монитор уровней и зон A/B · с учётом комиссий · Захват ликвидности · PnL в сделке · Мин. депозит · Раскраска сетапов
 from __future__ import annotations
 
 import math
@@ -69,6 +69,14 @@ MOVE_CLASSES = {
 }
 
 MOVE_RANK = {"Зигзаг": 0, "Тенденция": 1, "Волна": 2}
+
+# Цвета кнопок сетапов по типу движения
+MOVE_BUTTON_STYLES = {
+    "Зигзаг":    "background:#E02424 !important; color:#fff !important; border-color:#B01B1B !important; font-weight:700;",
+    "Тенденция": "background:#0E9F6E !important; color:#fff !important; border-color:#046C4E !important; font-weight:700;",
+    "Волна":     "background:#1D4ED8 !important; color:#fff !important; border-color:#1E3A8A !important; font-weight:700;",
+}
+MOVE_EMOJI = {"Зигзаг": "⚡", "Тенденция": "📈", "Волна": "🌊"}
 
 DEFAULT_COMMISSION_PCT = 0.05
 DEFAULT_MIN_COMMISSION = 2.0
@@ -904,7 +912,7 @@ missing_tickers = [t for t in sheet_map if t not in instruments]
 # ФИЛЬТР СПИСКА + ВЫБОР ИНСТРУМЕНТА
 # ─────────────────────────────────────────────────────────────
 fcol, ccol = st.columns([1.18, 1], gap="small")
-only_sheet = fcol.checkbox("Только тикеры из таблицы", value=bool(st.session_state.get("only_sheet_tickers", False)), key="only_sheet_tickers", help="Оставить в списке только фьючерсы, присутствующие в Google Sheets")
+only_sheet = fcol.checkbox("Только тикеры из таблицы", value=bool(st.session_state.get("only_sheet_tickers", True)), key="only_sheet_tickers", help="Оставить в списке только фьючерсы, присутствующие в Google Sheets")
 
 filter_active = only_sheet and bool(sheet_tickers)
 options = sheet_tickers if filter_active else all_tickers
@@ -919,7 +927,7 @@ only_affordable = ccol.checkbox(
 
 # Берём значения из session_state, так как сайдбар отрисовывается позже в коде
 current_deposit = st.session_state.get("deposit_input", sheet_deposit)
-current_margin_util = st.session_state.get("margin_util_input", 100)
+current_margin_util = st.session_state.get("margin_util_input", 70)
 
 if only_affordable:
     affordable_tickers = []
@@ -940,6 +948,7 @@ if only_affordable:
     filtered_count = initial_count - len(options)
     if filtered_count > 0:
         chips.append(f'<span class="chip mini bad">−{filtered_count} нет депозита</span>')
+
 ccol.markdown(f'<div class="filter-chips">{"".join(chips)}</div>', unsafe_allow_html=True)
 
 if only_sheet and not sheet_tickers:
@@ -994,7 +1003,10 @@ with st.sidebar:
     st.divider()
     st.header("Лимиты загрузки и RR")
     st.markdown("Контроль нагрузки на депозит и минимальное риск/прибыль.")
-    margin_util = st.number_input("Макс. загрузка ГО, %", min_value=10, max_value=100, value=100, step=10, key="margin_util_input")
+    margin_util = st.number_input(
+        "Макс. загрузка ГО, %", min_value=10, max_value=100,
+        value=70, step=10, key="margin_util_input",
+    )
     required_rr = st.number_input("Требуемый RR", min_value=0.5, max_value=20.0, value=3.0, step=0.5, key="required_rr_input")
     margin_type = st.selectbox("Категория риска (ГО)", MARGIN_LEVELS, index=MARGIN_LEVELS.index("КСУР"), format_func=lambda x: MARGIN_HINTS.get(x, x), key="margin_type_sel")
 
@@ -1038,20 +1050,44 @@ with st.sidebar:
     st.header("Зоны риска A-B")
     st.markdown("Зона 1 у A — вход, зона 2 — объём ×0.5, зона 3 у B — запрет.")
 
+    # ── КНОПКИ ЗАГРУЗКИ СЕТАПОВ С РАСКРАСКОЙ ПО ТИПУ ДВИЖЕНИЯ ──
     if setups:
         st.markdown('<div class="lbl">Загрузить сетап (A/B)</div>', unsafe_allow_html=True)
         acols = st.columns(min(3, len(setups)), gap="small")
         for i, s in enumerate(setups[:3]):
+            move_type = s.get("move")
+            btn_style = MOVE_BUTTON_STYLES.get(move_type, "")
+            move_emoji = MOVE_EMOJI.get(move_type, "")
+
             label = f"{s['dir'] or '—'} {fmt_px(s['a'], dec)}"
-            if acols[i].button(label, key=f"apply_ab_{ticker}_{i}", use_container_width=True):
-                st.session_state["_pending_setup"] = {"a": s.get("a"), "b": s.get("b"), "dir": s.get("dir"), "entry": s.get("entry"), "sl": s.get("sl"), "tp": s.get("tp")}
+            full_label = f"{move_emoji} {label}" if move_emoji else label
+
+            if acols[i].button(full_label, key=f"apply_ab_{ticker}_{i}", use_container_width=True):
+                st.session_state["_pending_setup"] = {"a": s.get("a"), "b": s.get("b"),
+                                                      "dir": s.get("dir"),
+                                                      "entry": s.get("entry"),
+                                                      "sl": s.get("sl"),
+                                                      "tp": s.get("tp")}
                 st.rerun()
+
+            # Применяем inline-стили к кнопке через CSS-селектор по колонке
+            if btn_style:
+                st.markdown(
+                    f"""
+                    <style>
+                    div[data-testid="column"]:nth-of-type({i+1}) button {{
+                        {btn_style} border-radius: 8px !important; padding: 6px 12px !important;
+                    }}
+                    </style>
+                    """,
+                    unsafe_allow_html=True,
+                )
 
     point_a = st.number_input("Точка A", value=None, step=step_ui, format=fmt_in, placeholder="Точка A", key="point_a_input")
     point_b = st.number_input("Точка B", value=None, step=step_ui, format=fmt_in, placeholder="Точка B", key="point_b_input")
 
     st.divider()
-    use_zl_mode = st.checkbox("Режим: Захват ликвидности (ЗЛ)", key="use_zl_mode", help="Цена ныряет за точку А и возвращается. Усреднение с увеличением объёма.")
+    use_zl_mode = st.checkbox("🎯 Режим: Захват ликвидности (ЗЛ)", key="use_zl_mode", help="Цена ныряет за точку А и возвращается. Усреднение с увеличением объёма.")
     zl_price = None
     if use_zl_mode:
         zl_price = st.number_input("Уровень ЗЛ (Захвата ликвидности)", value=None, step=step_ui, format=fmt_in, placeholder="Цена захвата ликвидности", key="zl_input")
@@ -1440,7 +1476,7 @@ else:
             chips_parts.append(f'<span style="background: #fff; padding: 4px 8px; border-radius: 4px; border: 1px solid #EBC98A; white-space: nowrap;"><b>{label}:</b> {qty} конт.</span>')
         chips_parts.append(f'<span style="background: #E3E9FE; padding: 4px 8px; border-radius: 4px; border: 1px solid #B9C6F7; color: #1E3A8A; white-space: nowrap;"><b>Итого в серии:</b> {rec_total} из {qty_rec} допустимых</span>')
 
-        mode_label = "ЗАХВАТ ЛИКВИДНОСТИ" if use_zl_mode else "УСРЕДНЕНИЕ"
+        mode_label = "🎯 ЗАХВАТ ЛИКВИДНОСТИ" if use_zl_mode else "📊 УСРЕДНЕНИЕ"
         ratio_str = " / ".join(str(r) for r in ratio)
 
         st.markdown(
@@ -1579,7 +1615,7 @@ else:
 - **Чистый убыток при SL: <span {risk_style}>−{fmt_n(net_risk, 2)} ₽</span> ({pct_dep(net_risk)}% деп. / {pct_go(net_risk)}% ГО)**
 - Чистый RR: **{fmt_n(net_rr, 2)}**
 - Фактический риск (чистый): <span {risk_style}>{fmt_n(actual_risk_pct, 2)}%</span> от депозита (лимит {fmt_n(risk_pct, 2)}%){' — **ПРЕВЫШЕНИЕ ЛИМИТА**' if risk_exceeded else ''}
-- Загрузка ГО: `{fmt_n(total_go, 0)} ₽` ({fmt_n(total_go / deposit * 100 if deposit > 0 else 0, 2)}% депозита)
+- Загрузка ГО: `{fmt_n(total_go, 0)} ₽` ({pct_go(total_go * (margin_util / 100) * (deposit / total_go) if total_go and deposit else 0, 2)}% депозита)
 
 {cmt_block}
 {zl_block}
