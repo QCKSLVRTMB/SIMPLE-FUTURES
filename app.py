@@ -935,7 +935,7 @@ if only_affordable:
         inst_t = instruments[t]
         max_margin = max(inst_t.go_long, inst_t.go_short)
         min_dep = max_margin / (current_margin_util / 100) if current_margin_util > 0 else max_margin
-        
+
         if current_deposit >= min_dep:
             affordable_tickers.append(t)
     options = affordable_tickers
@@ -1058,10 +1058,8 @@ with st.sidebar:
             move_type = s.get("move")
             btn_style = MOVE_BUTTON_STYLES.get(move_type, "")
             move_emoji = MOVE_EMOJI.get(move_type, "")
-
             label = f"{s['dir'] or '—'} {fmt_px(s['a'], dec)}"
             full_label = f"{move_emoji} {label}" if move_emoji else label
-
             if acols[i].button(full_label, key=f"apply_ab_{ticker}_{i}", use_container_width=True):
                 st.session_state["_pending_setup"] = {"a": s.get("a"), "b": s.get("b"),
                                                       "dir": s.get("dir"),
@@ -1069,7 +1067,6 @@ with st.sidebar:
                                                       "sl": s.get("sl"),
                                                       "tp": s.get("tp")}
                 st.rerun()
-
             # Применяем inline-стили к кнопке через CSS-селектор по колонке
             if btn_style:
                 st.markdown(
@@ -1256,10 +1253,25 @@ if _setup_msg:
 direction = st.radio("Направление", ["LONG", "SHORT"], horizontal=True, index=st.session_state.get("_dir_idx", 0), label_visibility="collapsed", key="direction_radio")
 sign = 1 if direction == "LONG" else -1
 
-st.markdown('<div class="lbl">Стоп-лосс / тейк-профит</div>', unsafe_allow_html=True)
+# ── РАЗДЕЛЬНЫЕ ПОДПИСИ ДЛЯ SL И TP ──
+st.markdown('<div class="lbl">Уровни цены</div>', unsafe_allow_html=True)
 c1, c2 = st.columns(2, gap="small")
-sl = c1.number_input("SL", value=None, step=step_ui, format=fmt_in, placeholder="Стоп-лосс", label_visibility="collapsed", key="sl_input")
-tp = c2.number_input("TP", value=None, step=step_ui, format=fmt_in, placeholder="Тейк-профит", label_visibility="collapsed", key="tp_input")
+with c1:
+    st.markdown(
+        '<div style="font-size:0.65rem;color:var(--muted);margin-bottom:2px;'
+        'font-family:var(--mono);font-weight:600;letter-spacing:.3px;">СТОП-ЛОСС</div>',
+        unsafe_allow_html=True,
+    )
+    sl = st.number_input("SL", value=None, step=step_ui, format=fmt_in,
+                         placeholder="Стоп-лосс", label_visibility="collapsed", key="sl_input")
+with c2:
+    st.markdown(
+        '<div style="font-size:0.65rem;color:var(--muted);margin-bottom:2px;'
+        'font-family:var(--mono);font-weight:600;letter-spacing:.3px;">ТЕЙК-ПРОФИТ</div>',
+        unsafe_allow_html=True,
+    )
+    tp = st.number_input("TP", value=None, step=step_ui, format=fmt_in,
+                         placeholder="Тейк-профит", label_visibility="collapsed", key="tp_input")
 
 st.markdown('<div class="lbl">Вход · цена и контракты</div>', unsafe_allow_html=True)
 ec1, ec2 = st.columns([3, 2], gap="small")
@@ -1290,6 +1302,42 @@ else:
     qty_sum = 0
 effective_qty = qty_sum
 
+# ── СРЕДНЯЯ ЦЕНА И БЕЗУБЫТОК С УЧЁТОМ КОМИССИИ ──
+if avg_entry is not None:
+    # Оценка комиссии для breakeven (учитывает усреднения и ЗЛ через effective_qty)
+    if effective_qty > 0:
+        est_turnover = avg_entry * inst.point_value * effective_qty
+        est_comm_one_way = calc_commission(est_turnover, comm_pct, comm_min)
+        est_total_comm = est_comm_one_way * 2
+        comm_per_ct = est_total_comm / effective_qty
+    else:
+        # Оценка на 1 контракт, если количества ещё не введены
+        est_turnover = avg_entry * inst.point_value * 1
+        est_comm_one_way = calc_commission(est_turnover, comm_pct, comm_min)
+        est_total_comm = est_comm_one_way * 2
+        comm_per_ct = est_total_comm
+
+    breakeven_offset = comm_per_ct / inst.point_value
+    breakeven = avg_entry + sign * breakeven_offset
+
+    if effective_qty > 0:
+        # Показываем средний вход, безубыток и комиссию на контракт
+        st.markdown(
+            f'<div class="chips">'
+            f'<span class="chip info">Средний вход: {fmt_px(avg_entry, dec)}</span>'
+            f'<span class="chip warn">Безубыток (с ком.): {fmt_px(breakeven, dec)}</span>'
+            f'<span class="chip">Комиссия/конт: {fmt_n(comm_per_ct, 2)} ₽</span>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+    else:
+        # Только средний вход, если количества не введены
+        st.markdown(
+            f'<div class="chips"><span class="chip info">Средний вход: {fmt_px(avg_entry, dec)}</span></div>',
+            unsafe_allow_html=True,
+        )
+
+# ── МИНИМАЛЬНЫЙ TP С УЧЁТОМ КОМИССИИ ──
 if avg_entry is not None and sl is not None and avg_entry != sl:
     risk_pts = abs(avg_entry - sl)
     est_qty = max(1, effective_qty if effective_qty > 0 else 1)
@@ -1460,9 +1508,9 @@ else:
         rec_qtys.append(0)
     rec_total = sum(rec_qtys)
 
-# if use_zl_mode and zl_valid and zl_price is not None:
-#     if st.session_state.get("entry_p_1") is None:
-#         st.session_state["entry_p_1"] = float(zl_price)
+    # if use_zl_mode and zl_valid and zl_price is not None:
+    #     if st.session_state.get("entry_p_1") is None:
+    #         st.session_state["entry_p_1"] = float(zl_price)
 
     if qty_rec > 0:
         entry_labels = ["Твх 1 (у точки А)"]
@@ -1616,6 +1664,7 @@ else:
 - Чистый RR: **{fmt_n(net_rr, 2)}**
 - Фактический риск (чистый): <span {risk_style}>{fmt_n(actual_risk_pct, 2)}%</span> от депозита (лимит {fmt_n(risk_pct, 2)}%){' — **ПРЕВЫШЕНИЕ ЛИМИТА**' if risk_exceeded else ''}
 - Загрузка ГО: `{fmt_n(total_go, 0)} ₽` ({fmt_n(total_go / deposit * 100 if deposit else 0, 2)}% депозита)
+
 {cmt_block}
 {zl_block}
 {zone_block}
