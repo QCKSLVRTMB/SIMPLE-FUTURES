@@ -1460,9 +1460,9 @@ else:
         rec_qtys.append(0)
     rec_total = sum(rec_qtys)
 
-    if use_zl_mode and zl_valid and zl_price is not None:
-        if st.session_state.get("entry_p_1") is None:
-            st.session_state["entry_p_1"] = float(zl_price)
+# if use_zl_mode and zl_valid and zl_price is not None:
+#     if st.session_state.get("entry_p_1") is None:
+#         st.session_state["entry_p_1"] = float(zl_price)
 
     if qty_rec > 0:
         entry_labels = ["Твх 1 (у точки А)"]
