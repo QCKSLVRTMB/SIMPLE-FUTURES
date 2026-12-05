@@ -76,7 +76,7 @@ MOVE_BUTTON_STYLES = {
     "Тенденция": "background:#0E9F6E !important; color:#fff !important; border-color:#046C4E !important; font-weight:700;",
     "Волна":     "background:#1D4ED8 !important; color:#fff !important; border-color:#1E3A8A !important; font-weight:700;",
 }
-MOVE_EMOJI = {"Зигзаг": "⚡", "Тенденция": "📈", "Волна": "🌊"}
+MOVE_EMOJI = {"Зигзаг": "🟥", "Тенденция": "🟩", "Волна": "🟦"}
 
 DEFAULT_COMMISSION_PCT = 0.05
 DEFAULT_MIN_COMMISSION = 2.0
