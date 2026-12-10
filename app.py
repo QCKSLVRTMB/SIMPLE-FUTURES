@@ -332,8 +332,10 @@ def load_sheet_data() -> tuple[float, dict, dict, str]:
 
 
 # ─────────────────────────────────────────────────────────────
-# GOOGLE SHEETS: ЛИСТ "КОМИССИИ"
+# GOOGLE SHEETS: ЛИСТ "КОМИССИИ" (НОВАЯ СТРУКТУРА)
 # ─────────────────────────────────────────────────────────────
+# Ожидаемая структура:
+# Название тарифа | Брокер | Комиссия, % | Мин. комиссия, ₽
 @st.cache_data(ttl=3600, show_spinner=False)
 def load_commissions() -> tuple[dict, dict]:
     book: dict[str, dict] = {}
@@ -349,6 +351,7 @@ def load_commissions() -> tuple[dict, dict]:
         meta["error"] = "лист «Комиссии» пуст или имеет меньше 3 колонок"
         return book, meta
 
+    # Нормализуем названия колонок для поиска
     cols = [str(c).strip().lower() for c in raw.columns]
 
     def find_col(*variants):
@@ -358,15 +361,18 @@ def load_commissions() -> tuple[dict, dict]:
                     return i
         return None
 
-    c_name = find_col("название", "тариф", "name") or 0
-    c_broker = find_col("брокер", "broker") or 1
-    c_pct = find_col("комиссия", "%", "pct", "rate")
-    c_min = find_col("мин", "min")
+    # Явные индексы для новой структуры таблицы тарифов:
+    # Название тарифа | Брокер | Комиссия, % | Мин. комиссия, ₽
+    c_name = find_col("название тарифа", "название", "тариф", "name") or 0
+    c_broker = find_col("брокер", "broker") or (1 if raw.shape[1] > 1 else None)
+    c_pct = find_col("комиссия", "%", "pct", "rate", "процент")
+    c_min = find_col("мин", "min", "минимальн")
 
+    # Fallback: если не нашли по названиям, используем позиции по умолчанию
     if c_pct is None:
         c_pct = 2 if raw.shape[1] > 2 else None
-    if c_min is None and raw.shape[1] > 3:
-        c_min = 3
+    if c_min is None:
+        c_min = 3 if raw.shape[1] > 3 else None
 
     for _, row in raw.iterrows():
         name = str(row.iloc[c_name]).strip()
@@ -410,6 +416,7 @@ def calc_commission(turnover: float, pct: float, min_comm: float) -> float:
 # MOEX ISS
 # ─────────────────────────────────────────────────────────────
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
 
 @st.cache_resource(show_spinner=False)
 def _session() -> requests.Session:
@@ -956,6 +963,7 @@ if only_sheet and not sheet_tickers:
 elif filter_active and missing_tickers:
     st.caption(f"Не найдены в ISS (истёкшие или иные коды): {', '.join(sorted(missing_tickers)[:8])}" + (" …" if len(missing_tickers) > 8 else ""))
 
+
 def format_ticker(t: str) -> str:
     tw = ""
     for s in sheet_map.get(t, []):
@@ -964,6 +972,7 @@ def format_ticker(t: str) -> str:
             break
     base = f"{t} ({tw})" if tw else t
     return f"{base} {BELL}" if t in hot_tickers else base
+
 
 prev_sel = st.session_state.get("ticker_select")
 if prev_sel in options:
@@ -989,6 +998,7 @@ setups = sheet_map.get(ticker, [])
 dec = inst.decimals
 fmt_in = f"%.{dec}f"
 step_ui = float(inst.min_step) if inst.min_step > 0 else 0.01
+
 
 # ─────────────────────────────────────────────────────────────
 # САЙДБАР
@@ -1084,7 +1094,7 @@ with st.sidebar:
     point_b = st.number_input("Точка B", value=None, step=step_ui, format=fmt_in, placeholder="Точка B", key="point_b_input")
 
     st.divider()
-    use_zl_mode = st.checkbox("Режим: Захват ликвидности (ЗЛ)", key="use_zl_mode", help="Цена ныряет за точку А и возвращается. Усреднение с увеличением объёма.")
+    use_zl_mode = st.checkbox("🎯 Режим: Захват ликвидности (ЗЛ)", key="use_zl_mode", help="Цена ныряет за точку А и возвращается. Усреднение с увеличением объёма.")
     zl_price = None
     if use_zl_mode:
         zl_price = st.number_input("Уровень ЗЛ (Захвата ликвидности)", value=None, step=step_ui, format=fmt_in, placeholder="Цена захвата ликвидности", key="zl_input")
@@ -1126,6 +1136,7 @@ with st.sidebar:
 
 if sheet_meta["error"]:
     st.caption(f"Таблица: {sheet_meta['error']}")
+
 
 # ─────────────────────────────────────────────────────────────
 # ЦЕНА · ГО · ЛЕСТНИЦА ЗОН
@@ -1197,6 +1208,7 @@ for s in setups:
         move_html = move_tag_html(s.get("move"))
         st.markdown(f'<div class="hit-banner"><span class="b">{BELL}</span><span>{s["dir"]}: цена {fmt_px(inst.price, dec)} {"≤" if s["dir"] == "LONG" else "≥"} уровень {fmt_px(s["level"], dec)}{move_html} — сигнал на вход</span></div>', unsafe_allow_html=True)
 
+
 # ─────────────────────────────────────────────────────────────
 # БЛОК ПРИМЕНЕНИЯ СЕТАПА СДЕЛКИ ИЗ ТАБЛИЦЫ
 # ─────────────────────────────────────────────────────────────
@@ -1246,6 +1258,7 @@ if trade_setups:
 _setup_msg = st.session_state.pop("_setup_msg", None)
 if _setup_msg:
     st.success(_setup_msg)
+
 
 # ─────────────────────────────────────────────────────────────
 # СДЕЛКА
@@ -1304,14 +1317,12 @@ effective_qty = qty_sum
 
 # ── СРЕДНЯЯ ЦЕНА И БЕЗУБЫТОК С УЧЁТОМ КОМИССИИ ──
 if avg_entry is not None:
-    # Оценка комиссии для breakeven (учитывает усреднения и ЗЛ через effective_qty)
     if effective_qty > 0:
         est_turnover = avg_entry * inst.point_value * effective_qty
         est_comm_one_way = calc_commission(est_turnover, comm_pct, comm_min)
         est_total_comm = est_comm_one_way * 2
         comm_per_ct = est_total_comm / effective_qty
     else:
-        # Оценка на 1 контракт, если количества ещё не введены
         est_turnover = avg_entry * inst.point_value * 1
         est_comm_one_way = calc_commission(est_turnover, comm_pct, comm_min)
         est_total_comm = est_comm_one_way * 2
@@ -1321,7 +1332,6 @@ if avg_entry is not None:
     breakeven = avg_entry + sign * breakeven_offset
 
     if effective_qty > 0:
-        # Показываем средний вход, безубыток и комиссию на контракт
         st.markdown(
             f'<div class="chips">'
             f'<span class="chip info">Средний вход: {fmt_px(avg_entry, dec)}</span>'
@@ -1331,7 +1341,6 @@ if avg_entry is not None:
             unsafe_allow_html=True,
         )
     else:
-        # Только средний вход, если количества не введены
         st.markdown(
             f'<div class="chips"><span class="chip info">Средний вход: {fmt_px(avg_entry, dec)}</span></div>',
             unsafe_allow_html=True,
@@ -1358,6 +1367,7 @@ if avg_entry is not None and sl is not None and avg_entry != sl:
         f'<span class="chip">риск {fmt_px(risk_pts, dec)} пт</span></div>',
         unsafe_allow_html=True,
     )
+
 
 # ─────────────────────────────────────────────────────────────
 # ВАЛИДАЦИЯ
@@ -1411,12 +1421,14 @@ if zone_message:
     cls = "bad" if zone_blocked else ("warn" if zone_reduction < 1 else "ok")
     st.markdown(f'<div class="chips"><span class="chip {cls}">вход · {ZONE_EMOJI.get(entry_zone, "▫️")} {zone_message}</span></div>', unsafe_allow_html=True)
 
+
 # ─────────────────────────────────────────────────────────────
 # РАСЧЁТ КОМИССИЙ
 # ─────────────────────────────────────────────────────────────
 turnover_one_way = (avg_entry or 0.0) * inst.point_value * effective_qty
 commission_one_way = calc_commission(turnover_one_way, comm_pct, comm_min)
 total_commission = commission_one_way * 2.0
+
 
 # ─────────────────────────────────────────────────────────────
 # РЕЗУЛЬТАТ И PnL В СДЕЛКЕ
@@ -1508,10 +1520,6 @@ else:
         rec_qtys.append(0)
     rec_total = sum(rec_qtys)
 
-    # if use_zl_mode and zl_valid and zl_price is not None:
-    #     if st.session_state.get("entry_p_1") is None:
-    #         st.session_state["entry_p_1"] = float(zl_price)
-
     if qty_rec > 0:
         entry_labels = ["Твх 1 (у точки А)"]
         if active_entry_points >= 2:
@@ -1524,7 +1532,7 @@ else:
             chips_parts.append(f'<span style="background: #fff; padding: 4px 8px; border-radius: 4px; border: 1px solid #EBC98A; white-space: nowrap;"><b>{label}:</b> {qty} конт.</span>')
         chips_parts.append(f'<span style="background: #E3E9FE; padding: 4px 8px; border-radius: 4px; border: 1px solid #B9C6F7; color: #1E3A8A; white-space: nowrap;"><b>Итого в серии:</b> {rec_total} из {qty_rec} допустимых</span>')
 
-        mode_label = "ЗАХВАТ ЛИКВИДНОСТИ" if use_zl_mode else "УСРЕДНЕНИЕ"
+        mode_label = "🎯 ЗАХВАТ ЛИКВИДНОСТИ" if use_zl_mode else "📊 УСРЕДНЕНИЕ"
         ratio_str = " / ".join(str(r) for r in ratio)
 
         st.markdown(
