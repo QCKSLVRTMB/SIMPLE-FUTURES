@@ -20,7 +20,11 @@ from requests.adapters import HTTPAdapter, Retry
 # ─────────────────────────────────────────────────────────────
 ISS = "https://iss.moex.com/iss/engines/futures/markets/forts"
 SHEET_ID = "1cHQnG1M7gQI5BpL9W0ijWgK-AI38NleQW_DOxccLDm0"
-SHEET_URL = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/export?format=csv"
+
+# Явно указываем вкладку "FUTURES ALERTS" для основной таблицы
+SHEET_URL = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/gviz/tq?tqx=out:csv&sheet={quote('FUTURES ALERTS')}"
+
+# Явно указываем вкладку "Комиссии" для тарифов
 COMMISSIONS_URL = (
     f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/gviz/tq"
     f"?tqx=out:csv&sheet={quote('Комиссии')}"
@@ -211,7 +215,7 @@ def level_state(price, setup: dict) -> str:
 
 
 # ─────────────────────────────────────────────────────────────
-# GOOGLE SHEETS: ОСНОВНОЙ ЛИСТ
+# GOOGLE SHEETS: ОСНОВНОЙ ЛИСТ (FUTURES ALERTS)
 # ─────────────────────────────────────────────────────────────
 def _norm(s) -> str:
     return re.sub(r"\s+", " ", str(s or "").strip().lower())
@@ -332,10 +336,8 @@ def load_sheet_data() -> tuple[float, dict, dict, str]:
 
 
 # ─────────────────────────────────────────────────────────────
-# GOOGLE SHEETS: ЛИСТ "КОМИССИИ" (НОВАЯ СТРУКТУРА)
+# GOOGLE SHEETS: ЛИСТ "КОМИССИИ"
 # ─────────────────────────────────────────────────────────────
-# Ожидаемая структура:
-# Название тарифа | Брокер | Комиссия, % | Мин. комиссия, ₽
 @st.cache_data(ttl=3600, show_spinner=False)
 def load_commissions() -> tuple[dict, dict]:
     book: dict[str, dict] = {}
@@ -351,7 +353,6 @@ def load_commissions() -> tuple[dict, dict]:
         meta["error"] = "лист «Комиссии» пуст или имеет меньше 3 колонок"
         return book, meta
 
-    # Нормализуем названия колонок для поиска
     cols = [str(c).strip().lower() for c in raw.columns]
 
     def find_col(*variants):
@@ -361,14 +362,11 @@ def load_commissions() -> tuple[dict, dict]:
                     return i
         return None
 
-    # Явные индексы для новой структуры таблицы тарифов:
-    # Название тарифа | Брокер | Комиссия, % | Мин. комиссия, ₽
     c_name = find_col("название тарифа", "название", "тариф", "name") or 0
     c_broker = find_col("брокер", "broker") or (1 if raw.shape[1] > 1 else None)
     c_pct = find_col("комиссия", "%", "pct", "rate", "процент")
     c_min = find_col("мин", "min", "минимальн")
 
-    # Fallback: если не нашли по названиям, используем позиции по умолчанию
     if c_pct is None:
         c_pct = 2 if raw.shape[1] > 2 else None
     if c_min is None:
@@ -924,7 +922,6 @@ only_sheet = fcol.checkbox("Только тикеры из таблицы", valu
 filter_active = only_sheet and bool(sheet_tickers)
 options = sheet_tickers if filter_active else all_tickers
 
-# ── ФИЛЬТР: ТОЛЬКО ДОСТУПНЫЕ ПО ДЕПОЗИТУ ──
 only_affordable = ccol.checkbox(
     "Только доступные по депозиту",
     value=bool(st.session_state.get("only_affordable_tickers", False)),
@@ -932,7 +929,6 @@ only_affordable = ccol.checkbox(
     help="Убрать тикеры, на торговлю которыми не хватает депозита (по ГО на 1 контракт)",
 )
 
-# Берём значения из session_state, так как сайдбар отрисовывается позже в коде
 current_deposit = st.session_state.get("deposit_input", sheet_deposit)
 current_margin_util = st.session_state.get("margin_util_input", 70)
 
@@ -1060,7 +1056,6 @@ with st.sidebar:
     st.header("Зоны риска A-B")
     st.markdown("Зона 1 у A — вход, зона 2 — объём ×0.5, зона 3 у B — запрет.")
 
-    # ── КНОПКИ ЗАГРУЗКИ СЕТАПОВ С РАСКРАСКОЙ ПО ТИПУ ДВИЖЕНИЯ ──
     if setups:
         st.markdown('<div class="lbl">Загрузить сетап (A/B)</div>', unsafe_allow_html=True)
         acols = st.columns(min(3, len(setups)), gap="small")
@@ -1077,7 +1072,6 @@ with st.sidebar:
                                                       "sl": s.get("sl"),
                                                       "tp": s.get("tp")}
                 st.rerun()
-            # Применяем inline-стили к кнопке через CSS-селектор по колонке
             if btn_style:
                 st.markdown(
                     f"""
@@ -1266,7 +1260,6 @@ if _setup_msg:
 direction = st.radio("Направление", ["LONG", "SHORT"], horizontal=True, index=st.session_state.get("_dir_idx", 0), label_visibility="collapsed", key="direction_radio")
 sign = 1 if direction == "LONG" else -1
 
-# ── РАЗДЕЛЬНЫЕ ПОДПИСИ ДЛЯ SL И TP ──
 st.markdown('<div class="lbl">Уровни цены</div>', unsafe_allow_html=True)
 c1, c2 = st.columns(2, gap="small")
 with c1:
@@ -1315,7 +1308,6 @@ else:
     qty_sum = 0
 effective_qty = qty_sum
 
-# ── СРЕДНЯЯ ЦЕНА И БЕЗУБЫТОК С УЧЁТОМ КОМИССИИ ──
 if avg_entry is not None:
     if effective_qty > 0:
         est_turnover = avg_entry * inst.point_value * effective_qty
@@ -1346,7 +1338,6 @@ if avg_entry is not None:
             unsafe_allow_html=True,
         )
 
-# ── МИНИМАЛЬНЫЙ TP С УЧЁТОМ КОМИССИИ ──
 if avg_entry is not None and sl is not None and avg_entry != sl:
     risk_pts = abs(avg_entry - sl)
     est_qty = max(1, effective_qty if effective_qty > 0 else 1)
@@ -1509,7 +1500,6 @@ else:
     mm_ok = effective_qty <= qty_rec and not warnings and effective_qty > 0
     risk_exceeded = actual_risk_pct > risk_pct + 1e-9
 
-    # УНИВЕРСАЛЬНАЯ ЛОГИКА РАСПРЕДЕЛЕНИЯ ОБЪЁМА
     active_entry_points = sum(1 for e in entries if e["price"] is not None)
     active_entry_points = max(1, min(3, active_entry_points))
     ratio = VOLUME_RATIO[active_entry_points]
@@ -1569,7 +1559,6 @@ else:
         unsafe_allow_html=True,
     )
 
-    # ── ПРОВЕРКА МИНИМАЛЬНОГО ДЕПОЗИТА ──
     min_deposit_by_margin = inst.margin(direction) * qty_rec / (margin_util / 100) if margin_util > 0 else 0
     min_deposit_by_risk = net_risk / (risk_pct / 100) if risk_pct > 0 else 0
     min_deposit_required = max(min_deposit_by_margin, min_deposit_by_risk)
@@ -1630,12 +1619,10 @@ else:
                     cmt_block = f"**Комментарий к сетапу:** _{s['comment']}_\n"
                 break
 
-        # ── РАСЧЁТ МИНИМАЛЬНОГО ДЕПОЗИТА ──
         min_dep_margin = inst.margin(direction) * qty_rec / (margin_util / 100) if margin_util > 0 else 0
         min_dep_risk = net_risk / (risk_pct / 100) if risk_pct > 0 else 0
         min_dep_required = max(min_dep_margin, min_dep_risk)
 
-        # ── ПРОЦЕНТЫ ОТ ДЕПОЗИТА И ГО ──
         total_go = margin * effective_qty if margin and effective_qty else 1
 
         def pct_dep(v):
